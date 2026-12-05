@@ -1,177 +1,210 @@
 # Astro Sentinel
 
-Autonomous astronomical detection pipeline that analyzes TESS (Transiting Exoplanet Survey Satellite) photometry to identify **stellar-mass black holes**, **exoplanets**, and **optical transients** (supernovae, stellar flares, GRB afterglows). It cross-validates candidates against Gaia DR3, SIMBAD, MAST, and the NASA Exoplanet Archive, then ranks them through physics-based vetting, Bayesian MCMC mass estimation, and false-positive rejection.
+Astro Sentinel analyzes TESS photometry for candidate signatures of **stellar-mass black holes**,
+**exoplanets**, and **optical transients**. It records physical checks, catalog matches,
+and model diagnostics to support follow-up.
+---
 
-## Detection Modalities
+## System Architecture
 
-### 1. Black Hole Candidates
+The console, observatory scanner, and historical sync use the [general pipeline](pipeline/README.md).
+It prepares the target once and submits the [black hole pipeline](docs/pipelines/black-hole/README.md),
+the [exoplanet pipeline](docs/pipelines/exoplanet/README.md), and the [brightness excursion pipeline](docs/pipelines/brightness-excursions/README.md) as independent
+jobs. A worker pool bounds branch concurrency within each general pipeline instance.
 
-Six complementary detectors target isolated and binary stellar-mass black holes:
-
-| Detector | Signature | Key References |
-|---|---|---|
-| **Gravitational Microlensing** | Paczyński curve fit, long Einstein time (tE > 50 d), achromatic | Paczyński 1986, Sahu et al. 2022 |
-| **Ellipsoidal Modulation** | Tidal distortion at 2f_orb, Morris mass function > 3 M☉ (TOV limit) | Morris 1985, Gomel et al. 2021 |
-| **Self-Lensing** | Periodic magnification pulses when compact object transits companion | Agol 2002, Kruse & Agol 2014 |
-| **Doppler Beaming** | Relativistic flux modulation at 1f_orb, 90° phase offset from ellipsoidal | Mazeh & Faigler 2010, Loeb & Gaudi 2003 |
-| **Accretion Flickering** | Linear RMS–flux relation in turbulent accretion disks | Uttley et al. 2005 |
-| **BLS Eclipse** | Box-shaped periodic eclipses from accretion disks | Kovács et al. 2002 |
-
-Strong candidates proceed through eccentric-harmonics filtering, Roche geometry analysis, centroid PRF veto (to reject background blends), and MCMC posterior sampling (emcee) for companion mass.
-
-### 2. Exoplanet Candidates
-
-A full transit detection and vetting pipeline:
-
-1. **Transit Least Squares (TLS)** with Mandel & Agol (2002) limb-darkening profiles.
-2. **Odd-Even Depth Veto** — rejects 2× period eclipsing binaries.
-3. **Secondary Eclipse Veto** — rejects self-luminous companions.
-4. **Centroid PRF Veto** — rejects blended background eclipsing binaries.
-5. **Transit Duration Ratio (TDR) Veto** — checks physical ingress/egress limits.
-6. **Transit Timing Variations (TTV)** analysis for multi-planet perturbations.
-7. Planetary parameter derivation: Rp, semi-major axis, Teq, density, Habitable Zone classification.
-8. **False Alarm Probability (FAP)** and FDR statistical correction.
-9. Cross-match against SIMBAD and NASA Exoplanet Archive to confirm novelty.
-
-### 3. Optical Transients & Supernovae
-
-Non-periodic high-energy events detected by the transient engine:
-
-- **Early supernova shock breakouts** — rapid exponential flux rise in 2–12 hours.
-- **Stellar superflares** (M/K dwarfs) — impulsive rise + exponential reconnection decay.
-- **GRB optical afterglows** — power-law fading t^−α.
-- **Cataclysmic variables / dwarf nova outbursts** — 3–6 magnitude brightening.
-
-## Architecture
-
-```
-astro-sentinel/
-├── config.py                          # Astrophysical thresholds and env-based credentials
-├── main.py                            # CLI for single-target analysis
-├── run_scanner.py                     # Continuous autonomous scan daemon
-├── app/
-│   ├── server.py                      # Flask API (port 5055) + real-time dashboard
-│   └── templates/index.html           # Observatory dashboard (Aladin Lite, Plotly)
-├── pipeline/
-│   ├── pipeline.py                    # Black hole detection orchestrator
-│   ├── tess_client.py                 # TESS/MAST download, cleanup, normalization
-│   ├── continuous_scanner.py          # SQLite WAL queue, sector-by-sector scanning
-│   ├── cross_match.py                 # SIMBAD, Gaia DR3, MAST, NASA Exoplanet Archive
-│   ├── auto_verifier.py              # Automated multi-signal verification (SDD judge)
-│   ├── bayesian_mcmc.py              # emcee MCMC posterior for companion mass
-│   ├── notifier.py                    # BH alert system (Telegram, JSONL, macOS)
-│   ├── notifier_exoplanet.py         # Exoplanet alert system
-│   ├── report_generator.py           # Diagnostic plots and JSON reports
-│   ├── sync_evaluator.py             # Parallel evaluation across all three modalities
-│   ├── gaia_spectral.py              # Gaia DR3 spectral cross-reference
-│   ├── roche_analyzer.py             # Roche lobe geometry analysis
-│   ├── orbit_analyzer.py             # Orbital parameter estimation
-│   ├── finder_chart.py               # High-resolution finder chart generation
-│   ├── kinematic_kick.py             # Natal kick and runaway velocity analysis
-│   ├── statistical_corrector.py      # Lightcurve quality and FAP correction
-│   ├── multi_sector_stitcher.py      # Multi-sector lightcurve stitching
-│   ├── telegram_control_bot.py       # Telegram bot for remote control
-│   └── detectors/
-│       ├── microlensing.py            # Paczyński model fitting
-│       ├── ellipsoidal.py             # Lomb-Scargle + Morris tidal model
-│       ├── self_lensing.py            # Gravitational self-lensing pulses
-│       ├── doppler_beaming.py         # Relativistic Doppler modulation
-│       ├── accretion_flickering.py    # RMS–flux accretion signature
-│       ├── bls_detector.py            # Box Least Squares eclipse search
-│       ├── centroid_veto.py           # Pixel-level PRF centroid shift
-│       ├── eccentric_harmonics.py     # Orbital eccentricity harmonics filter
-│       ├── exoplanet_detectors.py     # TLS engine and physics calculations
-│       ├── exoplanet_full_pipeline.py # End-to-end exoplanet vetting pipeline
-│       └── transients_detector.py     # Supernova / transient classifier
-├── sdd/                               # Software Design Document verification
-│   └── specs/                         # Contracts, judges, observatory rules
-├── tests/                             # SDD spec tests and E2E server tests
-├── docker-compose.yml                 # Docker deployment
-└── outputs/                           # Scan DB, alerts, candidate reports, plots
+```mermaid
+flowchart TD
+    A["Start console, web scanner, priority target, or historical sync"] --> B["Select target and resolve TIC identifier"]
+    B --> C["General pipeline downloads and cleans TESS photometry"]
+    C --> D{"Usable light curve?"}
+    C -->|Preparation error| X["Record ERROR"]
+    X --> M
+    D -->|No| E["Record NO_DATA"]
+    D -->|Yes| F["Query catalogs and prepare shared inputs"]
+    F --> G["Black hole pipeline"]
+    F --> H["Exoplanet pipeline"]
+    F --> I["Brightness excursion pipeline"]
+    G --> J["Join results and record branch errors"]
+    H --> J
+    I --> J
+    J --> Y{"Console session?"}
+    Y -->|Yes| Z["Print validation audit per TIC"]
+    Z --> M
+    Y -->|No| K["Save status, candidate verdicts and branch flags in SQLite"]
+    K --> L["Publish eligible alerts and expose results to dashboard"]
+    E --> M["Finish target"]
+    L --> M
 ```
 
-## Dashboard
+The black hole branch tests for microlensing and compact-companion signatures. The exoplanet
+branch looks for periodic dimming and applies transit vetos. The brightness excursion pipeline looks for
+isolated brightenings. Each branch can finish independently after the shared acquisition step.
 
-The web dashboard (Flask, port 5055) provides:
+[Layers, components and modules](docs/architecture/README.md) · [Interactive architecture diagram](docs/architecture.html) · [Editable Archify specification](docs/architecture.archify.json) · [Methods and sources](docs/methods/README.md)
+---
 
-- **Three observatory tabs** — Black Holes, Exoplanets, Transients — each showing candidates filtered by category.
-- **Aladin Lite** interactive sky map with candidate markers.
-- **Plotly** transit / lightcurve charts rendered per candidate.
-- **Live processed feed** with real-time scan progress per category.
-- **Remote control** — start, stop, pause scans; prioritize specific TIC targets.
+[Scientific pipeline contract and registration](pipeline/domain/README.md)
 
-## Quick Start
+## Machine Learning & Deep Learning Layer (`pipeline/ml/`)
 
-### Requirements
+Astro Sentinel integrates a three-tier ML/DL layer alongside its physical models:
+- **Unsupervised Anomaly Detection (`unsupervised_anomaly.py`)**: `IsolationForest` + `StandardScaler` on 6 statistical light-curve features (scatter, skewness, kurtosis, dip depth, flare amplitude, IQR ratio) to flag exotic variability.
+- **Supervised Vetting Ensemble (`supervised_vetter.py`)**: `RandomForestClassifier` + `CalibratedClassifierCV(SVC)` trained on 7 astrophysical vetting features (`SDE`, `log10(depth)`, `period`, `TDR ratio`, `odd-even sigma`, `secondary SNR`, `distinct epochs`).
+- **Deep Learning Morphology Classifier (`deep_transit_net.py`)**: An `MLPClassifier (64 -> 32 -> 16)` uses a phase-folded transit profile and fixed-filter features to score planet-like signals against catalog false positives.
 
-- Python 3.10+
-- Dependencies: `lightkurve`, `astropy`, `scipy`, `numpy`, `emcee`, `flask`, `flask-cors`, `transitleastsquares`
 
-### Setup
+### Train and inspect the observational transit network
 
 ```bash
-python -m venv .venv
+python -m pipeline.validation.train_transit_model --per-class 100
+```
+
+The command queries the [NASA Exoplanet Archive TOI table](https://exoplanetarchive.ipac.caltech.edu/docs/API_TOI_columns.html)
+for confirmed or known planets (CP/KP) and vetted false positives (FP), then downloads observed TESS
+photometry from MAST. It excludes unresolved candidates, conflicting TIC labels and signals with
+insufficient transit coverage. It keeps one signal per TIC and separates the training and test stars.
+
+- `outputs/transit_metrics.json` contains the held-out confusion matrix, per-class metrics and training loss.
+- `outputs/transit_examples.csv` identifies the TOI, TIC, label, data split and test prediction.
+- `outputs/transit_catalog_snapshot.csv` retains the catalog input. Pass it with `--catalog` to repeat the selection.
+- `outputs/transit_model.joblib` holds the locally trained model. Restart Astro Sentinel to load it.
+  Use `ASTRO_SENTINEL_TRANSIT_MODEL` for a different local artifact generated by this command.
+
+To train offline from a previously downloaded TOI catalog and local SPOC light curves, provide both paths:
+
+```bash
+python -m pipeline.validation.train_transit_model \
+  --catalog /path/to/toi.csv --fits-dir "$HOME/.cache/lightkurve/mastDownload/TESS"
+```
+
+For a candidate, expand its card in the Exoplanets panel and look for **Neural classifier**.
+The console exposes the same model output under `exoplanet.neural_morphology` when a signal reaches that stage.
+The repository does not ship trained observational weights. The interface reports when the model is unavailable. The score is a diagnostic.
+The test metrics use catalog ephemerides and measure classification of catalog signals after folding.
+
+---
+
+## What the System Does
+
+The scanner queries the TESS Input Catalog by sky patch, tracks coverage in SQLite, and
+reuses a single light curve across the configured modalities. Candidate verdicts and detector
+diagnostics are available through the console and the dashboard.
+
+| Modality | Methods used |
+|---|---|
+| [Stellar-mass black holes](docs/pipelines/black-hole/README.md) | Tests signatures such as microlensing, ellipsoidal modulation, self-lensing, Doppler beaming, flickering, and periodic eclipses. Surviving candidates can proceed to Bayesian mass inference and follow-up checks. |
+| [Exoplanets](docs/pipelines/exoplanet/README.md) | Uses an in-house, TLS-inspired search over folded flux bins. Checks odd and even depths, secondary eclipses, duration, recurrence, aliases, and catalog flags before classifying a candidate. |
+| [Optical transients](docs/pipelines/brightness-excursions/README.md) | Measures brightness excursions, checks adjacent cadences, and uses temporal morphology to suggest event categories for follow-up. |
+
+The [validation suite](pipeline/validation/README.md) exercises the detectors with synthetic
+signals and catalog reference targets. The neural transit model reports separate classification
+metrics on held-out stars after training on observed TESS photometry.
+
+[Detailed methodology and references](docs/methods/README.md)
+
+---
+
+## Interactive Web Observatory (Port 5055)
+
+The dashboard provides real-time control and deep astrophysical inspection:
+- **Category-Isolated Navigation Tabs**: Seamlessly toggle between **Black Holes**, **Exoplanets**, and **Transients & Supernovae**.
+- **Virtual Real Sky Telescope**: Powered by **Aladin Lite**, featuring multi-wavelength surveys (Optical DSS2 Color, PanSTARRS DR1, Infrared 2MASS, Mid-IR AllWISE), dynamic coordinate grid, reticle, auto-center tracking toggle, and surveyed patch coverage visualization.
+- **Synchronized Live Feeds**: Processed target stream and candidate rows with single-open accordion behavior and embedded interactive **Plotly** lightcurves and phase-folded transit curves (Mandel & Agol fit).
+- **Ground-Truth Calibration Suite**: Interactive modal allowing one-click automated verification audits across literature benchmark objects.
+- **Observational ToO Proposals**: Automatic generation of Target-of-Opportunity (ToO) PDF proposals and photometric CSV exports.
+
+---
+
+## Project Structure
+
+| Package | Responsibility |
+|---|---|
+| [`app/`](app/) | Flask routes and the observatory dashboard |
+| [`pipeline/interfaces/`](pipeline/interfaces/README.md) | Console and Telegram interfaces |
+| [`pipeline/application/`](pipeline/application/README.md) | Composition, target selection, scanning, historical sync and standalone entry points |
+| [`pipeline/domain/`](pipeline/domain/README.md) | Scientific pipeline contracts, modality orchestration and analysis utilities |
+| [`pipeline/detectors/`](pipeline/detectors/README.md) and [`pipeline/ml/`](pipeline/ml/README.md) | Photometric detectors, physical vetoes and machine learning models |
+| [`pipeline/infrastructure/`](pipeline/infrastructure/README.md) | Catalog access, photometry, reports, proposals and notifications |
+| [`pipeline/validation/`](pipeline/validation/README.md) and [`sdd/`](sdd/) | Scientific benchmarks, software contracts and verification judges |
+| [`tests/`](tests/) | Automated tests |
+
+## Installation & Setup
+
+### Prerequisites
+- Python 3.11.5 or newer in the 3.11 series matches the current dependency pins.
+- Install the pinned dependencies from [`requirements.txt`](requirements.txt).
+
+### Setup Environment
+```bash
+# Clone and enter workspace
+git clone git@github.com:corozco-personal/astro-sentinel.git
+cd astro-sentinel
+
+# Create and activate virtual environment
+python3 -m venv .venv
 source .venv/bin/activate
-pip install lightkurve astropy scipy numpy emcee flask flask-cors transitleastsquares corner requests
+
+# Install dependencies
+pip install -r requirements.txt
 ```
 
 ### Configuration
-
-Copy the environment template and fill in your credentials:
-
 ```bash
 cp .env.example .env
 ```
-
-The `.env` file holds Telegram bot tokens and optional webhook URLs. All credentials are loaded from environment variables — nothing is hardcoded.
-
-### Run
-
-**Continuous autonomous scan:**
-```bash
-python run_scanner.py --delay 0.5
-```
-
-**Single-target analysis:**
-```bash
-python main.py
-```
-
-**Web dashboard:**
-```bash
-python -m app.server
-```
-
-Then open `http://localhost:5055`.
-
-### Docker
+Set optional Telegram and webhook values in `.env`. Docker Compose reads that file directly.
+For a native shell run, export its values before starting the observatory:
 
 ```bash
-docker-compose up -d
+set -a
+source .env
+set +a
 ```
 
-## Tests
+---
+
+## Running the Observatory
+
+### Start Observatory Server (API + Web Dashboard)
+```bash
+python -m app.server 5055
+```
+Open **`http://localhost:5055`** in your browser to access the live Virtual Telescope and dashboard.
+
+### Run the General Pipeline in the Console
+
+From the repository root, activate the virtual environment and run:
 
 ```bash
-python -m pytest test_pipeline.py tests/ -v
+python -u -m pipeline.console 2>&1 | tee astro-sentinel.log
 ```
 
-The test suite includes:
-- **SDD contract verification** — validates that pipeline outputs conform to candidate data contracts.
-- **Synthetic signal injection** — microlensing (Paczyński), ellipsoidal modulation, and transit signals injected into synthetic lightcurves to verify detector sensitivity and calibration.
-- **E2E server tests** — validates API endpoints and dashboard data flow.
+Without an explicit target, the console uses the observatory's sky-patch selector to
+query bright TIC stars in MAST. It scans until the available patches are exhausted or
+you press Ctrl+C. Use `--max-targets 5` for a short run. Use `--target "TIC 261136679"`
+or `--targets-file targets.txt` to choose specific stars, and `--sector N` to restrict photometry.
+The console keeps its own temporary patch state, so it leaves dashboard progress intact.
 
-## How It Works
+The console uses the same general pipeline as the dashboard. It processes one star at a
+time so each audit stays together, while the black hole, exoplanet, and transient jobs
+can overlap within that star. Each audit line identifies the TIC, branch, validation,
+and diagnostic values. The branch verdicts distinguish candidates, rejections,
+errors, and branches that could not run. If a branch exits early, its audit contains
+the checks it reached. The final line reports the execution status for the star.
+Omit `2>&1 | tee astro-sentinel.log` to display the output without saving a copy.
 
-1. The continuous scanner queries MAST for TESS timeseries targets sector by sector.
-2. For each target, the lightcurve is downloaded via `lightkurve`, cleaned, and normalized.
-3. All three detection engines run in parallel via `SyncEvaluator`:
-   - The **BH pipeline** chains six detectors → centroid veto → eccentric harmonics → Roche geometry → cross-match → auto-verification → MCMC mass estimation.
-   - The **exoplanet pipeline** runs TLS → five vetting stages → parameter derivation → cross-match.
-   - The **transient engine** classifies non-periodic high-energy events by temporal morphology.
-4. Candidates passing all filters are logged to JSONL, plotted, and optionally pushed via Telegram alerts.
-5. Progress is tracked in SQLite (WAL mode) so scans resume exactly where they left off.
+The console analyzes targets directly using MAST photometry. It runs without Flask and
+does not publish alerts or write scanner progress to SQLite.
+
+### Run Automated Tests & Calibration Suite
+```bash
+python -m pip install pytest
+python -m pytest tests/ -v
+```
+The suite exercises the pipelines, console target selection, software contracts, and synthetic multimodal calibration. The live API test requires the dashboard server.
+
+---
 
 ## License
 
-MIT
+MIT License. Developed for automated multi-messenger space astrophysics.

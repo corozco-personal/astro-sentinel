@@ -11,7 +11,7 @@ import astropy.units as u
 from astroquery.mast import Catalogs
 from astroquery.ipac.nexsci.nasa_exoplanet_archive import NasaExoplanetArchive
 
-from pipeline.official_catalogs import is_officially_documented_black_hole
+from pipeline.infrastructure.catalogs.official_catalogs import is_officially_documented_black_hole
 
 class CatalogCrossMatcher:
     def __init__(self):

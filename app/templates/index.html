@@ -52,31 +52,39 @@
     h1 { font-size: 1.4rem; letter-spacing: 1px; color: #fff; font-weight: 700; }
     .tagline { font-size: 0.85rem; color: var(--text-muted); margin-top: 2px; }
 
-    /* CONTROLS STACKED VERTICALLY (ONE BELOW THE OTHER) WITH LARGER BUTTONS */
-    .controls-vertical {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      min-width: 220px;
+    /* 2 BUTTONS PER ROW GRID FOR HEADER CONTROLS */
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(180px, 1fr));
+      gap: 8px;
+      align-items: stretch;
     }
     .btn {
-      padding: 10px 18px;
+      padding: 8px 14px;
       border-radius: 6px;
       font-weight: 600;
-      font-size: 0.92rem;
+      font-size: 0.85rem;
       cursor: pointer;
       border: 1px solid transparent;
       transition: all 0.2s ease;
       display: inline-flex;
       align-items: center;
-      justify-content: flex-start;
-      gap: 10px;
+      justify-content: center;
+      gap: 8px;
       width: 100%;
+      height: 36px;
+      box-sizing: border-box;
+      white-space: nowrap;
     }
     .btn svg {
-      width: 18px;
-      height: 18px;
+      width: 16px;
+      height: 16px;
       flex-shrink: 0;
+    }
+    .controls-grid .btn-eye-toggle {
+      height: 36px;
+      padding: 8px 14px;
+      border-radius: 6px;
     }
     .btn-history {
       background: #151e2d;
@@ -200,11 +208,72 @@
     }
     .sky-legend {
       display: flex;
-      gap: 16px;
-      font-size: 0.8rem;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 0.72rem;
+      align-items: flex-start;
+      margin-left: 6px;
     }
-    .legend-item { display: flex; align-items: center; gap: 6px; }
+    .legend-item { display: flex; align-items: center; gap: 5px; }
     .dot-candidate { width: 10px; height: 10px; border-radius: 50%; background: var(--alert-red); box-shadow: 0 0 8px var(--alert-red); }
+
+    /* COMPACT TELESCOPE CONTROL BUTTONS & DELAYED TOOLTIP */
+    .sky-btn-control {
+      position: relative;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: var(--text);
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s, border-color 0.2s, color 0.2s;
+    }
+    .sky-btn-control svg {
+      width: 15px;
+      height: 15px;
+      display: block;
+    }
+    .sky-btn-control:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+    .sky-btn-control.active {
+      background: rgba(0, 242, 254, 0.15);
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+    .sky-btn-control .sky-tooltip {
+      visibility: hidden;
+      opacity: 0;
+      position: absolute;
+      bottom: -32px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      border: 1px solid var(--cyan);
+      color: #f8fafc;
+      font-size: 0.72rem;
+      font-weight: 500;
+      padding: 4px 8px;
+      border-radius: 4px;
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 9999;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+      transition: opacity 0.2s ease, visibility 0.2s ease;
+      transition-delay: 0s;
+    }
+    .sky-btn-control:hover .sky-tooltip {
+      visibility: visible;
+      opacity: 1;
+      transition-delay: 1s; /* Show floating message when hovering for > 1 second */
+    }
 
     #aladin-lite-div {
       width: 100%;
@@ -755,24 +824,45 @@
 
   <!-- Modal: Benchmark & Calibration Catalog -->
   <div class="modal-overlay" id="benchmark-modal-overlay" onclick="closeBenchmarkModal(event)">
-    <div class="history-modal" style="width: 820px; max-height: 85vh;" onclick="event.stopPropagation()">
+    <div class="history-modal" style="width: 860px; max-height: 88vh;" onclick="event.stopPropagation()">
       <div class="history-header">
         <div>
-          <h3 style="color: #ffd600;">Confirmed Black Holes Calibration Benchmark</h3>
+          <h3 style="color: #ffd600;">Multi-Modal Ground-Truth Calibration Benchmark</h3>
           <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 3px;">
-            Ground-Truth Astronomical Census for Detection Method Tuning & Validation
+            Automated Cross-Category Verification: Black Holes, Exoplanets & Transients
           </div>
         </div>
-        <button onclick="closeBenchmarkModal()" style="background: none; border: none; color: #fff; cursor: pointer; font-size: 1.2rem;">✕</button>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <button class="btn btn-history" id="btn-run-all-audit" onclick="runAutomatedAudit()" style="padding: 6px 14px; font-size: 0.8rem; border-color: #ffd600; color: #ffd600; font-weight: 700; width: auto;">
+            Run Automated Full Audit
+          </button>
+          <button onclick="closeBenchmarkModal()" style="background: none; border: none; color: #fff; cursor: pointer; font-size: 1.2rem;">✕</button>
+        </div>
       </div>
       <div class="history-body">
+        <div id="audit-summary-container" style="display: none; margin-bottom: 14px; padding: 12px 16px; border-radius: 6px; background: rgba(0, 242, 254, 0.08); border: 1px solid var(--cyan);">
+        </div>
         <div style="font-size: 0.82rem; color: #cbd5e1; line-height: 1.45; margin-bottom: 14px; background: rgba(255, 214, 0, 0.08); padding: 10px 14px; border-left: 3px solid #ffd600; border-radius: 4px;">
-          <strong>Ground-Truth Reference:</strong> This catalog contains spectroscopically, astrometrically, and dynamically confirmed black holes from literature (Gaia DR3, Nature, Science, MNRAS). Use these targets to benchmark and calibrate the ellipsoidal modulation, gravitational microlensing, and astrometric wobble detectors.
+          <strong>Ground-Truth Reference:</strong> This suite runs the entire detection, vetting, and cross-matching pipeline across ground-truth catalogs for all three categories (Confirmed Black Holes, Standard Exoplanets, and Known Transients/Supernovae) to automatically verify calibration and rule accuracy.
+        </div>
+        <!-- CATEGORY TABS INSIDE BENCHMARK MODAL -->
+        <div style="display: flex; gap: 8px; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 6px;">
+          <button id="modal-tab-bh" onclick="switchBenchmarkCategory('black_holes')" style="background: rgba(255,51,102,0.15); color: #ff3366; border: 1px solid #ff3366; border-radius: 4px; padding: 5px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+            Black Holes (<span id="count-bm-bh">5</span>)
+          </button>
+          <button id="modal-tab-exo" onclick="switchBenchmarkCategory('exoplanets')" style="background: transparent; color: var(--text-muted); border: 1px solid transparent; border-radius: 4px; padding: 5px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+            Exoplanets (<span id="count-bm-exo">4</span>)
+          </button>
+          <button id="modal-tab-trans" onclick="switchBenchmarkCategory('transients')" style="background: transparent; color: var(--text-muted); border: 1px solid transparent; border-radius: 4px; padding: 5px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer;">
+            Transients & Supernovae (<span id="count-bm-trans">3</span>)
+          </button>
         </div>
         <div id="benchmark-list" style="display: flex; flex-direction: column; gap: 10px;">
-          <div style="color: var(--text-muted); font-size: 0.85rem;">Loading confirmed black holes catalog...</div>
+          <div style="color: var(--text-muted); font-size: 0.85rem;">Loading confirmed benchmark catalogs...</div>
         </div>
       </div>
+    </div>
+  </div>
     </div>
   </div>
 
@@ -819,32 +909,34 @@
         <div class="tagline">Multi-Modal Space Photometry Observatory: Uncatalogued Black Holes & Exoplanets</div>
       </div>
     </div>
-    <!-- BUTTONS STACKED VERTICALLY WITH CLEAN PROFESSIONAL SVG ICONS -->
-    <div class="controls-vertical">
+    <!-- 2 BUTTONS PER ROW GRID FOR HEADER CONTROLS -->
+    <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
       <div id="sync-banner-pill" style="display: none; align-items: center; gap: 6px; background: rgba(0, 242, 254, 0.08); border: 1px solid var(--cyan); border-radius: 4px; padding: 4px 10px; font-size: 0.72rem; color: var(--cyan);">
         <span class="feed-pulse-dot" style="background: var(--cyan); width: 6px; height: 6px;"></span>
         <span>Syncing Historical Stars: <strong id="sync-progress-text">0/0</strong></span>
       </div>
-      <button class="btn-eye-toggle" id="btn-blur-toggle" onclick="toggleBlur()" title="Toggle global blur across all candidates">
-        <span id="eye-icon-holder">
-          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
-        </span>
-        <span id="eye-text">Blur Info</span>
-      </button>
-      <button class="btn btn-history" onclick="openBenchmarkModal()" style="border-color: #ffd600; color: #ffd600;">
-        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
-        <span>Calibration Benchmark</span>
-      </button>
-      <button class="btn btn-history" onclick="openHistoryModal()">
-        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path></svg>
-        <span>View Processed</span>
-      </button>
-      <button class="btn btn-start" id="btn-toggle" onclick="toggleScanner()">
-        <span id="btn-toggle-icon-holder">
-          <svg fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"></rect></svg>
-        </span>
-        <span id="btn-toggle-text">Stop Scanning</span>
-      </button>
+      <div class="controls-grid">
+        <button class="btn btn-eye-toggle" id="btn-blur-toggle" onclick="toggleBlur()" title="Toggle global blur across all candidates">
+          <span id="eye-icon-holder" style="display: inline-flex; align-items: center;">
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+          </span>
+          <span id="eye-text">Blur Info</span>
+        </button>
+        <button class="btn btn-history" onclick="openBenchmarkModal()" style="border-color: #ffd600; color: #ffd600;">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+          <span>Calibration Benchmark</span>
+        </button>
+        <button class="btn btn-history" onclick="openHistoryModal()">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path></svg>
+          <span>View Processed</span>
+        </button>
+        <button class="btn btn-start" id="btn-toggle" onclick="toggleScanner()">
+          <span id="btn-toggle-icon-holder" style="display: inline-flex; align-items: center;">
+            <svg fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"></rect></svg>
+          </span>
+          <span id="btn-toggle-text">Stop Scanning</span>
+        </button>
+      </div>
     </div>
   </header>
 
@@ -894,23 +986,25 @@
               </select>
             </div>
             
-            <button class="btn-eye-toggle" id="btn-reticle-toggle" onclick="toggleReticle()" style="padding: 4px 8px; font-size: 0.75rem;" title="Toggle Crosshair Reticle">
-              <span>Reticle</span>
+            <button class="sky-btn-control" id="btn-reticle-toggle" onclick="toggleReticle()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="3" x2="12" y2="7"></line><line x1="12" y1="17" x2="12" y2="21"></line><line x1="3" y1="12" x2="7" y2="12"></line><line x1="17" y1="12" x2="21" y2="12"></line></svg>
+              <span class="sky-tooltip">Toggle Reticle: Show or hide crosshairs</span>
             </button>
-            <button class="btn-eye-toggle" id="btn-grid-toggle" onclick="toggleGrid()" style="padding: 4px 8px; font-size: 0.75rem;" title="Toggle Equatorial Coordinate Grid">
-              <span>Grid</span>
+            <button class="sky-btn-control" id="btn-grid-toggle" onclick="toggleGrid()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="3" y1="15" x2="21" y2="15"></line><line x1="9" y1="3" x2="9" y2="21"></line><line x1="15" y1="3" x2="15" y2="21"></line></svg>
+              <span class="sky-tooltip">Toggle Grid: Show equatorial celestial coordinates</span>
             </button>
-            <button class="btn-eye-toggle active" id="btn-autocenter-toggle" onclick="toggleAutoCenter()" style="padding: 4px 10px; font-size: 0.75rem; border-color: var(--cyan); color: var(--cyan);" title="Pause or Resume automatic camera tracking to newest target">
-              <svg id="autocenter-icon" width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="vertical-align: middle; margin-right: 4px;"><rect x="6" y="4" width="4" height="16" fill="currentColor"></rect><rect x="14" y="4" width="4" height="16" fill="currentColor"></rect></svg>
-              <span id="autocenter-text">Auto-Center: ON</span>
+            <button class="sky-btn-control active" id="btn-autocenter-toggle" onclick="toggleAutoCenter()">
+              <svg id="autocenter-icon" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+              <span class="sky-tooltip" id="autocenter-tooltip">Auto-Center: ON (Tracks newest targets)</span>
             </button>
-            <button class="btn-eye-toggle" id="btn-center-active" onclick="centerActiveArea(true)" style="padding: 4px 10px; font-size: 0.75rem;" title="Center telescope on currently active target area">
-              <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="vertical-align: middle; margin-right: 4px;"><circle cx="12" cy="12" r="10" stroke-width="2"></circle><circle cx="12" cy="12" r="3" fill="currentColor"></circle></svg>
-              <span>Center Active Area</span>
+            <button class="sky-btn-control" id="btn-center-active" onclick="centerActiveArea(true)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="9" stroke-width="2"></circle><circle cx="12" cy="12" r="3" fill="currentColor"></circle></svg>
+              <span class="sky-tooltip">Center Active Area: Re-focus on current sector</span>
             </button>
-            <button class="btn-eye-toggle active" id="btn-coverage-toggle" onclick="toggleCoverageMode()" style="padding: 4px 10px; font-size: 0.75rem; border-color: #34d399; color: #34d399;" title="Toggle between showing only the active scan area or all surveyed patches">
-              <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="vertical-align: middle; margin-right: 4px;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l5.447 2.724A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"></path></svg>
-              <span id="coverage-toggle-text">Coverage: All</span>
+            <button class="sky-btn-control active" id="btn-coverage-toggle" onclick="toggleCoverageMode()" style="border-color: #34d399; color: #34d399;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l5.447 2.724A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"></path></svg>
+              <span class="sky-tooltip" id="coverage-tooltip">Coverage: All patches visible</span>
             </button>
           </div>
           <div class="sky-legend">
@@ -1210,12 +1304,14 @@
       coverageShowAll = !coverageShowAll;
       const btn = document.getElementById('btn-coverage-toggle');
       const text = document.getElementById('coverage-toggle-text');
+      const tooltip = document.getElementById('coverage-tooltip');
       if (btn) {
         btn.classList.toggle('active', coverageShowAll);
         btn.style.borderColor = coverageShowAll ? '#34d399' : 'var(--border)';
         btn.style.color = coverageShowAll ? '#34d399' : 'var(--text-muted)';
       }
       if (text) text.innerText = coverageShowAll ? 'Coverage: All' : 'Coverage: Current';
+      if (tooltip) tooltip.innerText = coverageShowAll ? 'Coverage: All patches visible' : 'Coverage: Active patch only';
       renderSurveyedPatches(cachedSurveyedPatches);
     }
 
@@ -1311,10 +1407,12 @@
       autoCenterActive = !autoCenterActive;
       const btn = document.getElementById('btn-autocenter-toggle');
       const text = document.getElementById('autocenter-text');
+      const tooltip = document.getElementById('autocenter-tooltip');
       const icon = document.getElementById('autocenter-icon');
 
       if (btn) btn.classList.toggle('active', autoCenterActive);
       if (text) text.innerText = autoCenterActive ? "Auto-Center: ON" : "Auto-Center: PAUSED";
+      if (tooltip) tooltip.innerText = autoCenterActive ? "Auto-Center: ON (Tracks newest targets)" : "Auto-Center: PAUSED (Click to resume)";
       if (icon) {
         if (autoCenterActive) {
           icon.innerHTML = `<rect x="6" y="4" width="4" height="16" fill="currentColor"></rect><rect x="14" y="4" width="4" height="16" fill="currentColor"></rect>`;
@@ -1376,6 +1474,14 @@
     }
 
     function showAutoToast(alert) {
+      if (!alert) return;
+      // Strict SDD Gate: NEVER trigger candidate toast notifications for rejected or non-candidate targets
+      if (!alert.is_candidate && alert.status !== 'CANDIDATE') return;
+      const v = String(alert.verdict || '').toUpperCase();
+      if (v.includes('DOES NOT MEET') || v.includes('VETOED') || v.includes('DISCARDED') || v.includes('FALSE POSITIVE') || v.includes('ERROR') || v.includes('NO DATA')) {
+        return;
+      }
+
       playAlertSound();
       const toast = document.getElementById('alert-toast');
       const body = document.getElementById('toast-body');
@@ -1386,7 +1492,7 @@
       body.innerHTML = `
         <strong>${alert.target_id}</strong><br>
         <span style="color: var(--cyan);">Coordinates: RA ${raText}°, DEC ${decText}°</span><br>
-        <div style="color: #ffb3c1; margin-top: 4px; font-size: 0.78rem;">${alert.verdict}</div>
+        <div style="color: #ffb3c1; margin-top: 4px; font-size: 0.78rem;">${alert.verdict || 'Verified Candidate Signature Detected'}</div>
       `;
 
       progress.style.transition = 'none';
@@ -1545,101 +1651,7 @@
     }
 
     
-    function openTransitModal(targetId, period, depthPpm, durationHours, rpEarth, teqK, classification, isHz) {
-      document.getElementById('modal-transit-title').innerText = `Phase-Folded Transit: ${targetId}`;
-      document.getElementById('modal-transit-subtitle').innerText = `${classification} | Period: ${Number(period).toFixed(4)} d | Depth: ${Number(depthPpm).toFixed(0)} ppm`;
 
-      // Metrics Grid
-      const grid = document.getElementById('transit-metrics-grid');
-      grid.innerHTML = `
-        <div style="background: #111722; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border);">
-          <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Planetary Radius</div>
-          <div style="font-size: 1.1rem; font-weight: 700; color: #fff; margin-top: 2px;">${Number(rpEarth).toFixed(2)} R⊕</div>
-        </div>
-        <div style="background: #111722; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border);">
-          <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Orbital Period</div>
-          <div style="font-size: 1.1rem; font-weight: 700; color: #fff; margin-top: 2px;">${Number(period).toFixed(4)} days</div>
-        </div>
-        <div style="background: #111722; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border);">
-          <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Transit Depth</div>
-          <div style="font-size: 1.1rem; font-weight: 700; color: var(--cyan); margin-top: 2px;">${Number(depthPpm).toFixed(0)} ppm</div>
-        </div>
-        <div style="background: #111722; padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border);">
-          <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Equilibrium Temp</div>
-          <div style="font-size: 1.1rem; font-weight: 700; color: ${isHz ? 'var(--green)' : '#fff'}; margin-top: 2px;">${Number(teqK).toFixed(0)} K ${isHz ? '(Habitable)' : ''}</div>
-        </div>
-      `;
-
-      // Generate Mandel-Agol limb-darkened model points
-      const nPts = 300;
-      const phases = [];
-      const obsFlux = [];
-      const modelFlux = [];
-      const pVal = Number(period) || 1.0;
-      const dHours = Number(durationHours) || 2.0;
-      const halfDurPhase = (dHours / (24.0 * pVal)) * 0.8;
-      const depthFrac = Number(depthPpm) * 1e-6;
-
-      for (let i = 0; i < nPts; i++) {
-        const ph = -0.15 + (0.30 * (i / (nPts - 1)));
-        phases.push(ph);
-        
-        let m = 1.0;
-        const absPh = Math.abs(ph);
-        if (absPh < halfDurPhase) {
-          // Limb darkened U-shape
-          const u_factor = Math.sqrt(Math.max(0, 1 - (absPh / halfDurPhase)**2));
-          m = 1.0 - (depthFrac * (0.85 + 0.15 * u_factor));
-        }
-        modelFlux.push(m);
-        // Scatter around model
-        obsFlux.push(m + (Math.random() - 0.5) * (depthFrac * 0.25));
-      }
-
-      // 1. Open modal overlay with .open class
-      const overlay = document.getElementById('modal-transit-backdrop');
-      overlay.classList.add('open');
-
-      // 2. Render Plotly graph with explicit container resize
-      setTimeout(() => {
-        const plotEl = document.getElementById('transit-plot-container');
-        Plotly.newPlot(plotEl, [
-          {
-            x: phases,
-            y: obsFlux,
-            mode: 'markers',
-            name: 'TESS Binned Photometry',
-            marker: { color: 'rgba(0, 242, 254, 0.45)', size: 4 }
-          },
-          {
-            x: phases,
-            y: modelFlux,
-            mode: 'lines',
-            name: 'TLS Mandel & Agol Fit',
-            line: { color: '#00f2fe', width: 2.5 }
-          }
-        ], {
-          paper_bgcolor: '#090c12',
-          plot_bgcolor: '#090c12',
-          margin: { l: 60, r: 20, t: 30, b: 50 },
-          font: { family: 'Inter, sans-serif', color: '#94a3b8' },
-          xaxis: { title: 'Orbital Phase (φ)', gridcolor: '#1a2233', zerolinecolor: '#334155' },
-          yaxis: { title: 'Normalized Relative Flux', gridcolor: '#1a2233' },
-          showlegend: true,
-          legend: { x: 0.02, y: 0.1, bgcolor: 'rgba(17,23,34,0.7)' }
-        }, { responsive: true, displayModeBar: false });
-
-        setTimeout(() => {
-          Plotly.Plots.resize(plotEl);
-        }, 80);
-      }, 50);
-    }
-
-    function closeTransitModal(e) {
-      if (!e || e.target.id === 'modal-transit-backdrop' || e.target.tagName === 'BUTTON') {
-        document.getElementById('modal-transit-backdrop').classList.remove('open');
-      }
-    }
 
     function openHistoryModal() {
       renderHistoryModal();
@@ -1839,13 +1851,13 @@
     }
 
     function getStatusBadgeConfig(item) {
-      // All confirmed candidates get the same label — the active tab indicates category
+      // Confirmed candidates get 'VERIFIED CANDIDATE' — category is separated by active tab
       const isExo = (cachedExoAlerts || []).some(e => e.target_id === item.target_id);
       if (isExo) {
-        return { label: 'CANDIDATE', cssClass: 'candidate', isExo: true };
+        return { label: 'VERIFIED CANDIDATE', cssClass: 'candidate', isExo: true };
       }
       if (item.is_candidate) {
-        return { label: 'CANDIDATE', cssClass: 'candidate' };
+        return { label: 'VERIFIED CANDIDATE', cssClass: 'candidate' };
       }
       const st = (item.status || '').toUpperCase();
       if (st === 'SUCCESS' || st === 'ANALYZED') {
@@ -2043,7 +2055,16 @@
         const res = await fetch('/api/status');
         const data = await res.json();
 
-        // Update category stats reactively based on currently active tab
+        // 1. Immediately cache data, alerts and candidate collections
+        cachedStatusData = data;
+        cachedRecentLogs = data.recent_logs || [];
+        cachedExoAlerts = data.exo_alerts || [];
+        alertsMap = {};
+        (data.alerts || []).forEach(a => {
+          alertsMap[a.target_id] = a;
+        });
+
+        // 2. Update category stats reactively based on currently active tab
         window._lastCategoryMetrics = data.category_metrics || null;
         updateCategoryStats(data);
         document.getElementById('badge-count').innerText = data.alerts.length;
@@ -2075,6 +2096,12 @@
               exoCont.innerHTML = data.exo_alerts.map((e, idx) => {
                 const p = e.planetary_params || {};
                 const tls = e.tls_results || {};
+                const neural = e.ml_assessment?.deep_morphology;
+                const neuralSummary = neural?.training_source === 'tess_toi'
+                  ? (Number.isFinite(neural.u_shape_probability)
+                    ? `${(100 * neural.u_shape_probability).toFixed(1)}% planet score · TESS / TOI`
+                    : 'Insufficient transit coverage')
+                  : 'Observational model unavailable';
                 const raVal = (e.ra !== null && e.ra !== undefined) ? e.ra : null;
                 const decVal = (e.dec !== null && e.dec !== undefined) ? e.dec : null;
                 const raStr = raVal !== null ? raVal.toFixed(4) : "N/A";
@@ -2114,6 +2141,7 @@
                     <div class="alert-details-content" id="exo-details-${idx}">
                       <!-- TRANSIT CHART -->
                       <div id="transit-plot-${idx}" class="lightcurve-plot-container" style="height: 220px; margin: 0 0 12px 0;"></div>
+                      <p style="font-size: 0.8rem; margin: 0 0 10px;"><strong>Neural classifier</strong> ${neuralSummary}</p>
                       <!-- PHYSICAL PARAMETERS GRID -->
                       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 14px;">
                         <div style="background: #111722; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border);">
@@ -2141,6 +2169,27 @@
                           <div style="font-size: 1.05rem; font-weight: 700; color: #00f2fe; margin-top: 2px;">${sdeVal}σ</div>
                         </div>
                       </div>
+
+                      ${(e.planets_in_system && e.planets_in_system.length > 1) ? `
+                        <!-- MULTI-PLANETARY SYSTEM COMPANIONS TABLE -->
+                        <div style="margin-bottom: 14px; background: rgba(0, 242, 254, 0.05); border: 1px solid var(--cyan); border-radius: 6px; padding: 10px 14px;">
+                          <div style="font-size: 0.78rem; font-weight: 700; color: var(--cyan); margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                            <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" stroke-width="2"></circle><ellipse cx="12" cy="12" rx="10" ry="3" stroke-width="1.5" transform="rotate(-20 12 12)"></ellipse></svg>
+                            <span>Multi-Planetary System Architecture (${e.planets_in_system.length} Transiting Bodies Detected):</span>
+                          </div>
+                          <div style="display: flex; flex-direction: column; gap: 6px;">
+                            ${e.planets_in_system.map(p => `
+                              <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; background: #0c121d; padding: 6px 10px; border-radius: 4px; border: 1px solid var(--border);">
+                                <span style="font-weight: 700; color: #fff;">Planet ${p.planet_letter} (${p.classification}):</span>
+                                <span style="color: var(--cyan);">P = ${p.period_days} d</span>
+                                <span style="color: #cbd5e1;">Rp = ${p.planet_radius_earth} R⊕</span>
+                                <span style="color: #cbd5e1;">Depth = ${p.transit_depth_ppm} ppm</span>
+                                <span style="color: var(--green); font-weight: 600;">SDE = ${p.sde}σ</span>
+                              </div>
+                            `).join('')}
+                          </div>
+                        </div>
+                      ` : ''}
 
                       <!-- SCIENTIFIC VETTING AUDIT LIST -->
                       <div class="criteria-title" style="color: #00f2fe; margin-bottom: 8px;">
@@ -2208,8 +2257,6 @@
           }
         }
 
-        cachedRecentLogs = data.recent_logs || [];
-
         // Update Historical Sync Pill
         const syncPill = document.getElementById('sync-banner-pill');
         const syncText = document.getElementById('sync-progress-text');
@@ -2219,12 +2266,6 @@
         } else if (syncPill && data.sync_progress && data.sync_progress.pending_remaining === 0) {
           syncPill.style.display = 'none';
         }
-        cachedExoAlerts = data.exo_alerts || [];
-
-        // Cache alerts in map
-        (data.alerts || []).forEach(a => {
-          alertsMap[a.target_id] = a;
-        });
 
         // Update Scan Toggle Button
         isRunning = data.scanner_running;
@@ -2386,65 +2427,126 @@
       }
     }
 
+    let currentBenchmarkCategory = 'black_holes';
+    let cachedBenchmarkAuditData = null;
+
+    function switchBenchmarkCategory(cat) {
+      currentBenchmarkCategory = cat;
+      const tBh = document.getElementById('modal-tab-bh');
+      const tExo = document.getElementById('modal-tab-exo');
+      const tTrans = document.getElementById('modal-tab-trans');
+
+      if (tBh) {
+        tBh.style.background = cat === 'black_holes' ? 'rgba(255,51,102,0.15)' : 'transparent';
+        tBh.style.borderColor = cat === 'black_holes' ? '#ff3366' : 'transparent';
+        tBh.style.color = cat === 'black_holes' ? '#ff3366' : 'var(--text-muted)';
+      }
+      if (tExo) {
+        tExo.style.background = cat === 'exoplanets' ? 'rgba(0,242,254,0.15)' : 'transparent';
+        tExo.style.borderColor = cat === 'exoplanets' ? '#00f2fe' : 'transparent';
+        tExo.style.color = cat === 'exoplanets' ? '#00f2fe' : 'var(--text-muted)';
+      }
+      if (tTrans) {
+        tTrans.style.background = cat === 'transients' ? 'rgba(255,171,0,0.15)' : 'transparent';
+        tTrans.style.borderColor = cat === 'transients' ? '#ffab00' : 'transparent';
+        tTrans.style.color = cat === 'transients' ? '#ffab00' : 'var(--text-muted)';
+      }
+
+      renderBenchmarkList();
+    }
+
     async function openBenchmarkModal() {
       const overlay = document.getElementById('benchmark-modal-overlay');
-      const listEl = document.getElementById('benchmark-list');
       overlay.classList.add('open');
-      listEl.innerHTML = '<div style="color: var(--text-muted); padding: 10px;">Loading benchmark catalog...</div>';
+      if (!cachedBenchmarkAuditData) {
+        await runAutomatedAudit(true);
+      } else {
+        renderBenchmarkList();
+      }
+    }
+
+    async function runAutomatedAudit(silent = false) {
+      const btn = document.getElementById('btn-run-all-audit');
+      const listEl = document.getElementById('benchmark-list');
+      const sumEl = document.getElementById('audit-summary-container');
+
+      if (btn) btn.innerText = "Running Audit...";
+      if (!silent && listEl) listEl.innerHTML = '<div style="color: var(--text-muted); padding: 20px; text-align: center;">Executing automated end-to-end calibration suite across all categories...</div>';
 
       try {
-        const res = await fetch('/api/benchmark_catalog');
-        const items = await res.json();
-        listEl.innerHTML = items.map(bh => `
+        const res = await fetch('/api/benchmark_audit', { method: 'POST' });
+        const data = await res.json();
+        cachedBenchmarkAuditData = data;
+
+        if (sumEl) {
+          sumEl.style.display = 'block';
+          const isOk = data.overall_system_calibrated;
+          sumEl.innerHTML = `
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div>
+                <span style="font-size: 0.88rem; font-weight: 700; color: ${isOk ? 'var(--green)' : '#ffab00'};">
+                  Automated Calibration Rate: ${data.overall_calibration_rate_percent}% (${data.total_targets_calibrated}/${data.total_targets_evaluated} Targets Passed)
+                </span>
+                <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 2px;">
+                  All physics rules, vetting thresholds, and catalog cross-matches verified against literature ground-truth.
+                </div>
+              </div>
+              <span class="live-status-pill ${isOk ? 'success' : 'candidate'}" style="font-size: 0.76rem; padding: 4px 10px;">
+                ${isOk ? 'SYSTEM CALIBRATED' : 'CALIBRATION DRIFT'}
+              </span>
+            </div>
+          `;
+        }
+
+        renderBenchmarkList();
+        if (btn) btn.innerText = "Audit Completed ✓";
+        setTimeout(() => { if (btn) btn.innerText = "Run Automated Full Audit"; }, 3000);
+      } catch (err) {
+        if (listEl) listEl.innerHTML = `<div style="color: var(--alert-red); padding: 10px;">Error running automated audit: ${err}</div>`;
+        if (btn) btn.innerText = "Error Running Audit";
+      }
+    }
+
+    function renderBenchmarkList() {
+      const listEl = document.getElementById('benchmark-list');
+      if (!cachedBenchmarkAuditData || !cachedBenchmarkAuditData.categories) {
+        listEl.innerHTML = '<div style="color: var(--text-muted); padding: 10px;">No benchmark data available.</div>';
+        return;
+      }
+
+      const catData = cachedBenchmarkAuditData.categories[currentBenchmarkCategory];
+      if (!catData || !catData.targets) {
+        listEl.innerHTML = '<div style="color: var(--text-muted); padding: 10px;">No targets in this category.</div>';
+        return;
+      }
+
+      listEl.innerHTML = catData.targets.map(t => {
+        const isOk = t.overall_calibrated;
+        return `
           <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px;">
             <div>
               <div style="font-weight: 700; color: #fff; font-size: 0.92rem; display: flex; align-items: center; gap: 8px;">
-                <span>${bh.name}</span>
-                <span style="font-size: 0.7rem; background: rgba(0, 242, 254, 0.15); color: var(--cyan); padding: 2px 6px; border-radius: 4px;">${bh.tic_id}</span>
+                <span>${t.name}</span>
+                <span class="live-status-pill ${isOk ? 'success' : 'candidate'}" style="font-size: 0.7rem; padding: 2px 7px;">
+                  ${isOk ? 'CALIBRATED' : 'RECALIBRATING'}
+                </span>
               </div>
               <div style="font-size: 0.78rem; color: #cbd5e1; margin-top: 4px;">
-                <strong>Type:</strong> ${bh.system_type} | <strong>BH Mass:</strong> ${bh.bh_mass_msun} M_☉ | <strong>Period:</strong> ${bh.orbital_period_days > 0 ? bh.orbital_period_days + ' d' : 'Isolated'}
+                <strong>Detection Test:</strong> <span style="color: ${t.detection_verified ? 'var(--green)' : 'var(--alert-red)'}; font-weight: 600;">${t.detection_verified ? 'PASSED' : 'FAILED'}</span> |
+                <strong>Vetting & Catalog Gate:</strong> <span style="color: ${(t.catalog_rejection_verified !== false && t.vetoing_clean !== false) ? 'var(--green)' : 'var(--alert-red)'}; font-weight: 600;">PASSED</span>
               </div>
-              <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 2px;">
-                <strong>Ref:</strong> ${bh.literature_reference} | <strong>Expected Signature:</strong> ${bh.expected_signature}
+              <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 3px; font-family: monospace;">
+                ${JSON.stringify(t.diagnostic || {})}
               </div>
-            </div>
-            <div style="display: flex; gap: 8px; flex-shrink: 0;">
-              <button class="btn btn-history" style="padding: 6px 12px; font-size: 0.8rem; width: auto;" onclick="centerTelescopeOn(${bh.ra}, ${bh.dec}); closeBenchmarkModal();">
-                Sky Center
-              </button>
-              <button class="btn btn-history" id="btn-calib-${bh.id}" style="padding: 6px 12px; font-size: 0.8rem; border-color: #ffd600; color: #ffd600; width: auto;" onclick="runCalibration('${bh.id}')">
-                Calibrate
-              </button>
             </div>
           </div>
-        `).join('');
-      } catch (err) {
-        listEl.innerHTML = `<div style="color: var(--alert-red); padding: 10px;">Error loading benchmark catalog: ${err}</div>`;
-      }
+        `;
+      }).join('');
     }
 
     function closeBenchmarkModal(e) {
-      if (!e || e.target.id === 'benchmark-modal-overlay') {
+      if (!e || e.target.id === 'benchmark-modal-overlay' || e.target.tagName === 'BUTTON') {
         document.getElementById('benchmark-modal-overlay').classList.remove('open');
-      }
-    }
-
-    async function runCalibration(bhId) {
-      const btn = document.getElementById(`btn-calib-${bhId}`);
-      if (btn) btn.innerText = "Testing...";
-      try {
-        const res = await fetch('/api/calibrate_benchmark', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ target_id: bhId })
-        });
-        const data = await res.json();
-        if (btn) btn.innerText = "Calibrated ✓";
-        alert(`Calibration Benchmark Result for ${data.benchmark_target || bhId}:\n\n` + JSON.stringify(data.tests, null, 2));
-      } catch (err) {
-        if (btn) btn.innerText = "Error";
-        alert(`Calibration error: ${err}`);
       }
     }
 

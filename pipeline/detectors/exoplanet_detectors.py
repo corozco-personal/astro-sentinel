@@ -42,7 +42,7 @@ class ExoplanetDetectorEngine:
 
         # Evaluate power spectrum with U-shaped transit model
         for p in periods:
-            phase = (time % p) / p
+            phase = ((time - time[0]) % p) / p
             # Folded binning
             n_bins = 50
             bins = np.linspace(0, 1, n_bins + 1)
@@ -62,8 +62,11 @@ class ExoplanetDetectorEngine:
             depth = 1.0 - bin_means[min_idx]
             
             if depth > 0.0001:
-                # Signal Detection Efficiency (SDE)
-                std_noise = np.std(bin_means)
+                # Robust Signal Detection Efficiency (SDE):
+                # Calculate scatter on out-of-transit bins so deep real dips do not artificially inflate noise
+                res = bin_means - np.median(bin_means)
+                oot = np.sort(res)[int(n_bins * 0.20):]
+                std_noise = np.std(oot) if (len(oot) > 5 and np.std(oot) > 1e-5) else np.std(bin_means)
                 sde = depth / (std_noise + 1e-6)
                 if sde > best_sde:
                     best_sde = sde
@@ -137,6 +140,117 @@ class ExoplanetDetectorEngine:
             "secondary_depth_ppm": float(max(0.0, sec_depth) * 1e6),
             "secondary_snr": float(snr_sec)
         }
+
+    def verify_distinct_transit_epochs(self, time: np.ndarray, period: float, t0: float, duration_hours: float) -> Dict[str, Any]:
+        """
+        Kepler / TESS Standard: Exige que se observen al menos 3 épocas de tránsito distintas.
+        Descarta mono-tránsitos, caídas aisladas por rayos cósmicos y glitches de giroscopio.
+        """
+        dur_days = (duration_hours / 24.0)
+        transit_indices = np.round((time - t0) / period)
+        unique_epochs = np.unique(transit_indices)
+
+        observed_epochs = []
+        points_per_epoch = []
+        for epoch in unique_epochs:
+            t_center = t0 + epoch * period
+            in_transit = np.abs(time - t_center) < (dur_days / 2.0)
+            count = int(np.sum(in_transit))
+            if count >= 2:
+                observed_epochs.append(int(epoch))
+                points_per_epoch.append(count)
+
+        n_distinct = len(observed_epochs)
+        has_min_transits = (n_distinct >= 3) or (period > (time[-1] - time[0]) * 0.4 and n_distinct >= 2)
+
+        return {
+            "has_min_transits": bool(has_min_transits),
+            "distinct_epochs_count": n_distinct,
+            "observed_epochs": observed_epochs,
+            "points_per_epoch": points_per_epoch,
+            "reason": f"Observed in {n_distinct} distinct epochs (threshold >= 3)" if has_min_transits else f"Insufficient distinct epochs ({n_distinct} < 3, possible single-glitch artifact)"
+        }
+
+    def jackknife_transit_veto(self, time: np.ndarray, flux: np.ndarray, period: float, t0: float, duration_hours: float) -> Dict[str, Any]:
+        """
+        Jackknife Test (Robovetter): Excluye el tránsito individual más profundo y recalcula.
+        Si la señal desaparece por completo al retirar una sola época, es un falso positivo instrumental.
+        """
+        dur_days = (duration_hours / 24.0)
+        transit_indices = np.round((time - t0) / period)
+        unique_epochs = np.unique(transit_indices)
+
+        epoch_depths = []
+        for epoch in unique_epochs:
+            t_center = t0 + epoch * period
+            mask_tr = np.abs(time - t_center) < (dur_days / 2.0)
+            if np.sum(mask_tr) >= 2:
+                depth = 1.0 - np.median(flux[mask_tr])
+                epoch_depths.append((epoch, depth))
+
+        if len(epoch_depths) < 2:
+            return {"passed": True, "details": "Fewer than 2 epochs for jackknife"}
+
+        # Identificar la época más profunda
+        epoch_depths.sort(key=lambda x: x[1], reverse=True)
+        deepest_epoch = epoch_depths[0][0]
+
+        # Retirar el evento más profundo y calcular la consistencia restante
+        remaining_depths = [d for ep, d in epoch_depths if ep != deepest_epoch]
+        median_remaining = float(np.median(remaining_depths))
+        deepest_depth = epoch_depths[0][1]
+
+        # Si el evento más profundo es > 3.5x más profundo que la mediana de los demás,
+        # la señal está dominada por un solo artefacto espurio (glitch)
+        is_single_event_dominated = bool(deepest_depth > 3.5 * max(median_remaining, 1e-5))
+
+        return {
+            "passed": not is_single_event_dominated,
+            "deepest_epoch": int(deepest_epoch),
+            "deepest_depth_ppm": round(deepest_depth * 1e6, 1),
+            "median_remaining_depth_ppm": round(median_remaining * 1e6, 1),
+            "is_single_event_dominated": is_single_event_dominated
+        }
+
+    def transit_duration_ratio_veto(self, period_days: float, duration_hours: float, r_star_solar: float = 1.0, m_star_solar: float = 1.0) -> Dict[str, Any]:
+        """
+        Filtro TDR (Seager & Mallén-Ornelas 2003):
+        La duración máxima física de un tránsito para una órbita circular es:
+        T_max = (P / pi) * arcsin(R_* / a) * (1 + k)
+        Si la duración observada supera el 140% del límite de velocidad orbital, no es un tránsito planetario.
+        """
+        p_hours = period_days * 24.0
+        # a en radios solares
+        a_au = (m_star_solar * (period_days / 365.25)**2)**(1/3)
+        a_rsun = a_au * 215.032
+
+        # Límite físico de duración máxima con impacto rasante b=0
+        sin_theta = min(1.0, (r_star_solar * 1.25) / a_rsun)
+        max_duration_hours = (p_hours / np.pi) * np.arcsin(sin_theta)
+
+        is_physically_possible = (duration_hours <= max_duration_hours * 1.5) and (duration_hours >= 0.25)
+
+        return {
+            "passed": bool(is_physically_possible),
+            "observed_duration_hours": round(duration_hours, 2),
+            "max_physical_duration_hours": round(max_duration_hours, 2),
+            "reason": "Duration consistent with Keplerian orbital velocity" if is_physically_possible else f"Unphysical transit duration ({duration_hours:.1f}h > {max_duration_hours:.1f}h max physical limit)"
+        }
+
+    def mask_transit_window(self, time: np.ndarray, flux: np.ndarray, period: float, t0: float, duration_hours: float, padding_factor: float = 1.2) -> Tuple[np.ndarray, np.ndarray]:
+        """
+        Masks the in-transit photometric points of a detected planet to produce a residual light curve
+        for iterative multi-planet pre-whitening search.
+        Points within |t - t_center| < (duration * padding_factor / 2) are removed.
+        """
+        dur_days = (duration_hours / 24.0) * padding_factor
+        phase_offset = (time - t0 + 0.5 * period) % period - 0.5 * period
+        out_of_transit = np.abs(phase_offset) >= (dur_days / 2.0)
+
+        # Ensure we don't return an empty array
+        if np.sum(out_of_transit) < 50:
+            return time, flux
+        return time[out_of_transit], flux[out_of_transit]
 
     def derive_planetary_parameters(self, depth_ppm: float, period_days: float, r_star_solar: float = 1.0, m_star_solar: float = 1.0, teff: float = 5778.0) -> Dict[str, Any]:
         """

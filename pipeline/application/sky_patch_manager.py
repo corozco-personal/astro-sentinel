@@ -91,33 +91,38 @@ class SkyPatchManager:
 
         return sector_center_ra, sector_center_dec, self.generate_patch_id(sector_center_ra, sector_center_dec, radius_deg)
 
+    def select_next_patch(self):
+        """Return the next survey patch and its bright TIC targets."""
+        radius = 0.5
+        ra, dec, patch_id = self.get_next_unscanned_patch(radius_deg=radius)
+        if self.is_patch_completed(patch_id):
+            return None
+        targets = self.fetch_stars_in_patch(ra, dec, radius_deg=radius, tmag_limit=13.0)
+        return ra, dec, patch_id, radius, [star["target_id"] for star in targets]
+
     def fetch_stars_in_patch(self, ra: float, dec: float, radius_deg: float = 0.5, tmag_limit: float = 13.0) -> List[Dict[str, Any]]:
         """
         Queries all bright stellar targets inside the spatial cone in a single network call.
         """
         coord = SkyCoord(ra=ra, dec=dec, unit=(u.deg, u.deg))
-        try:
-            results = Catalogs.query_criteria(
-                catalog='TIC',
-                coordinates=coord,
-                radius=radius_deg * u.deg,
-                Tmag=[0, tmag_limit]
-            )
-            stars = []
-            for row in results:
-                tic_id = str(row['ID']).strip()
-                stars.append({
-                    "target_id": f"TIC {tic_id}",
-                    "tic_id": tic_id,
-                    "ra": float(row['ra']),
-                    "dec": float(row['dec']),
-                    "tmag": float(row['Tmag']) if row['Tmag'] is not None else 12.0,
-                    "teff": float(row['Teff']) if 'Teff' in row.colnames and row['Teff'] is not None else 5778.0
-                })
-            return stars
-        except Exception as e:
-            print(f"[SkyPatchManager] Error querying TIC cone for ({ra}, {dec}): {e}")
-            return []
+        results = Catalogs.query_criteria(
+            catalog='TIC',
+            coordinates=coord,
+            radius=radius_deg * u.deg,
+            Tmag=[0, tmag_limit]
+        )
+        stars = []
+        for row in results:
+            tic_id = str(row['ID']).strip()
+            stars.append({
+                "target_id": f"TIC {tic_id}",
+                "tic_id": tic_id,
+                "ra": float(row['ra']),
+                "dec": float(row['dec']),
+                "tmag": float(row['Tmag']) if row['Tmag'] is not None else 12.0,
+                "teff": float(row['Teff']) if 'Teff' in row.colnames and row['Teff'] is not None else 5778.0
+            })
+        return stars
 
     def start_patch(self, patch_id: str, ra: float, dec: float, radius_deg: float):
         with sqlite3.connect(self.db_path, timeout=30.0) as conn:

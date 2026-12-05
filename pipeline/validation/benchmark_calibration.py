@@ -6,7 +6,7 @@ Evaluates and calibrates detection method sensitivity:
 3. Gravitational self-lensing pulses
 """
 from typing import Dict, Any, List
-from pipeline.official_catalogs import OFFICIAL_BLACK_HOLE_REGISTRY
+from pipeline.infrastructure.catalogs.official_catalogs import OFFICIAL_BLACK_HOLE_REGISTRY
 
 # Benchmark ground-truth catalog with physical parameters and TIC mappings
 CONFIRMED_BLACK_HOLES_BENCHMARK = [
@@ -112,7 +112,7 @@ def calibrate_target(target_id: str, sector: int = 14) -> Dict[str, Any]:
     """
     Run detection method calibration on a confirmed black hole from the catalog.
     """
-    from pipeline.pipeline import BlackHolePipeline
+    from pipeline.application.standalone_black_holes import BlackHolePipeline
     import lightkurve as lk
 
     match = None

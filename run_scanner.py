@@ -4,7 +4,7 @@ Entry point for the TESS Continuous Scan Daemon.
 """
 import argparse
 import sys
-from pipeline.continuous_scanner import ContinuousScanner
+from pipeline.application.continuous_scanner import ContinuousScanner
 
 def main():
     parser = argparse.ArgumentParser(

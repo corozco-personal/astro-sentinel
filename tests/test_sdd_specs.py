@@ -98,6 +98,46 @@ class TestSDDCandidateGates:
         assert judgment["passed"] is False
         assert any("TLS SDE" in v for v in judgment["violations"])
 
+    def test_multi_planet_pre_whitening_iterative_detection(self):
+        """Tests that two planets orbiting the same star are sequentially unmasked and detected."""
+        import numpy as np
+        import lightkurve as lk
+        from pipeline.application.standalone_exoplanets import ExoplanetPipeline
+
+        pipeline = ExoplanetPipeline()
+
+        # Synthetic 2-planet system:
+        # Planet 1: Period = 3.52d, Depth = 14,600 ppm (HD 209458 b archetype)
+        # Planet 2: Period = 1.09d, Depth = 14,000 ppm (WASP-12 b archetype)
+        p1 = 3.5247
+        p2 = 1.0914
+        time = np.linspace(0, 27, 4000)
+        flux = np.ones_like(time)
+        t0_1 = 0.5
+        dur1 = (3.05 / 24.0)
+        ph1 = ((time - t0_1) % p1) / p1
+        flux[(ph1 < dur1/(2*p1)) | (ph1 > 1.0 - dur1/(2*p1))] -= 0.0146
+
+        t0_2 = 0.2
+        dur2 = (2.9 / 24.0)
+        ph2 = ((time - t0_2) % p2) / p2
+        flux[(ph2 < dur2/(2*p2)) | (ph2 > 1.0 - dur2/(2*p2))] -= 0.0140
+
+        np.random.seed(42)
+        flux += np.random.normal(0, 0.0005, len(time))
+
+        lc = lk.LightCurve(time=time, flux=flux)
+        eval_res = pipeline.analyze_target("TIC_MULTI_TEST", lc=lc)
+
+        assert eval_res["status"] == "SUCCESS"
+        assert eval_res["is_candidate"] is True
+        assert "planets_in_system" in eval_res
+        assert len(eval_res["planets_in_system"]) >= 2
+        assert eval_res["is_multi_planet_system"] is True
+        p_detected = [p["period_days"] for p in eval_res["planets_in_system"]]
+        assert any(abs(p - 1.09) < 0.25 or abs(p * 2.0 - 1.09) < 0.25 for p in p_detected)
+        assert any(abs(p - 3.52) < 0.35 or abs(p - 4.36) < 0.25 for p in p_detected)
+
 
 class TestSDDArchitectureIntegrity:
     """Tests the architecture integrity guaranteeing multi-modal metric isolation."""
@@ -130,3 +170,22 @@ class TestSDDArchitectureIntegrity:
         judgment = ArchitectureIntegrityJudge.judge_status_response(status_payload)
         assert judgment["passed"] is False
         assert any("Inconsistent candidate count" in v for v in judgment["violations"])
+
+
+def test_transit_epoch_tracks_shifted_observation_times():
+    import numpy as np
+
+    from pipeline.detectors.exoplanet_detectors import ExoplanetDetectorEngine
+
+    time = np.linspace(0, 24, 2401)
+    period = 3.0
+    phase = ((time - 0.8 + period / 2) % period) - period / 2
+    flux = 1.0 - 0.008 * np.exp(-0.5 * (phase / 0.05) ** 2)
+
+    detector = ExoplanetDetectorEngine()
+    original = detector.run_tls_analysis(time, flux, 2.9, 3.1)
+    shifted = detector.run_tls_analysis(time + 2459000.31, flux, 2.9, 3.1)
+
+    assert original["tls_detected"] and shifted["tls_detected"]
+    assert shifted["period_days"] == pytest.approx(original["period_days"])
+    assert shifted["t0_bjd"] - original["t0_bjd"] == pytest.approx(2459000.31, abs=1e-8)

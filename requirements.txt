@@ -11,8 +11,7 @@ backports.tarfile==1.2.0
 beautifulsoup4==4.15.0
 blinker==1.9.0
 bokeh==3.9.2
-boto3==1.44.7
-botocore==1.44.7
+botocore==1.43.117
 celerite==0.4.3
 certifi==2026.10.23
 charset-normalizer==3.5.2
@@ -63,7 +62,6 @@ PyYAML==6.0.3
 reportlab==5.1.0
 requests==2.34.2
 s3fs==2026.9.0
-s3transfer==0.19.3
 scikit-learn==1.9.1
 scipy==1.17.1
 six==1.17.0

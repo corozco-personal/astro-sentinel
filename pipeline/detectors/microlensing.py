@@ -38,7 +38,13 @@ class MicrolensingDetector:
         """
         time = np.ascontiguousarray(lc.time.value, dtype=float)
         flux = np.ascontiguousarray(lc.flux.value, dtype=float)
-        flux_err = np.ascontiguousarray(getattr(lc, 'flux_err', None).value if getattr(lc, 'flux_err', None) is not None else np.ones_like(flux) * 0.005, dtype=float)
+        raw_err = getattr(lc, 'flux_err', None)
+        if raw_err is not None:
+            raw_err_arr = np.ascontiguousarray(raw_err.value, dtype=float)
+            raw_err_arr = np.where(np.isfinite(raw_err_arr) & (raw_err_arr > 0), raw_err_arr, 0.005)
+        else:
+            raw_err_arr = np.ones_like(flux) * 0.005
+        flux_err = raw_err_arr
 
         valid = np.isfinite(time) & np.isfinite(flux) & (flux_err > 0)
         time, flux, flux_err = time[valid], flux[valid], flux_err[valid]

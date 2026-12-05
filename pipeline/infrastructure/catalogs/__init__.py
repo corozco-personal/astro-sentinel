@@ -1,0 +1,1 @@
+"""Astro Sentinel catalogs package."""

@@ -4,7 +4,7 @@ Astro Sentinel CLI for single-target analysis.
 """
 import argparse
 import sys
-from pipeline.pipeline import BlackHolePipeline
+from pipeline.application.standalone_black_holes import BlackHolePipeline
 
 def main():
     parser = argparse.ArgumentParser(

@@ -11,8 +11,8 @@ import lightkurve as lk
 from astroquery.mast import Catalogs
 
 from config import PipelineConfig, OUTPUT_DIR
-from pipeline.pipeline import BlackHolePipeline
-from pipeline.notifier import AlertNotifier
+from pipeline.application.standalone_black_holes import BlackHolePipeline
+from pipeline.infrastructure.outputs.notifier import AlertNotifier
 from pipeline.safe_logger import safe_print as print
 
 class ContinuousScanner:
@@ -32,6 +32,7 @@ class ContinuousScanner:
         with sqlite3.connect(self.db_path, timeout=30.0) as conn:
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA synchronous=NORMAL;")
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS processed_targets (
                     target_id TEXT PRIMARY KEY,
@@ -44,15 +45,22 @@ class ContinuousScanner:
                     dec REAL
                 )
             """)
-            # Add columns if table already existed
-            try:
-                conn.execute("ALTER TABLE processed_targets ADD COLUMN ra REAL")
-            except Exception:
-                pass
-            try:
-                conn.execute("ALTER TABLE processed_targets ADD COLUMN dec REAL")
-            except Exception:
-                pass
+            columns = {column[1] for column in conn.execute("PRAGMA table_info(processed_targets)")}
+            for name, declaration in (
+                ("ra", "REAL"),
+                ("dec", "REAL"),
+                ("evaluated_bh", "INTEGER DEFAULT 0"),
+                ("evaluated_exo", "INTEGER DEFAULT 0"),
+                ("evaluated_transient", "INTEGER DEFAULT 0"),
+            ):
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE processed_targets ADD COLUMN {name} {declaration}")
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS system_metrics (
+                    metric_key TEXT PRIMARY KEY,
+                    metric_val INTEGER NOT NULL
+                )
+            """)
             conn.commit()
 
     def is_processed(self, target_id: str) -> bool:

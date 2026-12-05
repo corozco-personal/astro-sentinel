@@ -19,19 +19,20 @@ import numpy as np
 from flask import Flask, render_template, jsonify, request, send_file
 from flask_cors import CORS
 
-from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from pipeline.infrastructure.outputs.report_generator import ReportGenerator, write_black_hole_reports
 from config import OUTPUT_DIR, CANDIDATES_DIR, PLOTS_DIR, PipelineConfig
-from pipeline.continuous_scanner import ContinuousScanner
-from pipeline.detectors.exoplanet_full_pipeline import ExoplanetPipeline
-from pipeline.detectors.transients_detector import TransientDetectorEngine
-from pipeline.notifier_exoplanet import ExoplanetAlertNotifier
-from pipeline.telegram_control_bot import TelegramSentinelBot
-from pipeline.sky_patch_manager import SkyPatchManager
-from pipeline.sync_evaluator import HistoricalSyncManager
-from pipeline.notifier import AlertNotifier
-from pipeline.proposal_generator import ProposalGenerator
-from pipeline.orbit_analyzer import NeighborhoodOrbitAnalyzer
-from pipeline.benchmark_calibration import get_benchmark_catalog, calibrate_target
+from pipeline.application.continuous_scanner import ContinuousScanner
+from pipeline.application.composition import build_default_pipeline
+from pipeline.infrastructure.outputs.notifier_exoplanet import ExoplanetAlertNotifier
+from pipeline.interfaces.telegram_control_bot import TelegramSentinelBot
+from pipeline.application.sky_patch_manager import SkyPatchManager
+from pipeline.application.sync_evaluator import HistoricalSyncManager
+from pipeline.infrastructure.outputs.notifier import AlertNotifier
+from pipeline.infrastructure.outputs.proposal_generator import ProposalGenerator
+from pipeline.domain.analysis.orbit_analyzer import NeighborhoodOrbitAnalyzer
+from pipeline.validation.benchmark_calibration import get_benchmark_catalog, calibrate_target
+from pipeline.validation.multi_modal_benchmark import AutomatedMultiModalBenchmarkRunner
 from pipeline.safe_logger import safe_print as print
 
 orbit_analyzer = NeighborhoodOrbitAnalyzer()
@@ -45,8 +46,9 @@ DB_PATH = OUTPUT_DIR / "scan_progress.db"
 ALERTS_PATH = OUTPUT_DIR / "alerts.jsonl"
 ALERTS_EXO_PATH = OUTPUT_DIR / "alerts_exoplanets.jsonl"
 ALERTS_TRANS_PATH = OUTPUT_DIR / "alerts_transients.jsonl"
-transient_engine_instance = TransientDetectorEngine(significance_threshold=6.0)
-exoplanet_pipeline_instance = ExoplanetPipeline()
+general_pipeline = build_default_pipeline(max_workers=2 * WORKERS_COUNT)
+report_generator = ReportGenerator(OUTPUT_DIR)
+proposal_generator = ProposalGenerator(OUTPUT_DIR)
 exoplanet_notifier_instance = ExoplanetAlertNotifier(ALERTS_EXO_PATH)
 
 def telegram_toggle_scanner(enable: bool):
@@ -78,138 +80,47 @@ current_target_coords = {"ra": None, "dec": None}
 db_write_lock = threading.Lock()
 
 def process_single_target(target_id: str):
-    """Process a single target concurrently with DOWNLOAD ONCE, FEED ALL."""
+    """Evaluate a target through the general pipeline and publish its results."""
     global current_target_name, current_target_coords
     current_target_name = target_id
 
     try:
-        # 1. Run Black Hole Pipeline (which downloads light curve and extracts stellar properties)
-        res = scanner_instance.pipeline.analyze_target(target_id)
-        status = res.get("status", "NO_DATA")
-        assessment = res.get("assessment", {})
-        is_candidate = assessment.get("undocumented_candidate", False)
-        verdict = assessment.get("verdict", "")
-        if not verdict and res.get("reason"):
-            verdict = res.get("reason")
-
-        simbad = res.get("simbad_info", {})
-        tic_info = simbad.get("tic_info", {}) if simbad else {}
-        t_ra = tic_info.get("ra")
-        t_dec = tic_info.get("dec")
-
-        if t_ra is not None and t_dec is not None:
-            current_target_coords = {"ra": t_ra, "dec": t_dec}
-
-        # Retrieve cached lightcurve in memory to feed exoplanet and transient engines directly (NO RE-DOWNLOAD)
-        raw_lc = res.get("raw_lightcurve")
-        exo_eval_success = 0
-        trans_eval_success = 0
-
-        if raw_lc is not None and hasattr(raw_lc, "time") and hasattr(raw_lc, "flux"):
-            t_arr = np.array(raw_lc.time.value, dtype=float)
-            f_arr = np.array(raw_lc.flux.value, dtype=float)
-
-            # 2. Rigorous Multi-Test Exoplanet Evaluation (Odd-Even + Secondary Eclipse + Cross-Match Veto)
-            try:
-                norm_f = f_arr / np.median(f_arr)
-                # Quick pre-filter: must have dips > 100 ppm
-                if np.min(norm_f) < 0.9999:
-                    tls_res = exoplanet_pipeline_instance.physics_engine.run_tls_analysis(t_arr, norm_f)
-                    exo_eval_success = 1
-
-                    if tls_res.get("tls_detected"):
-                        p_days = tls_res.get("period_days", 1.0)
-                        t0_val = tls_res.get("t0_bjd", t_arr[0])
-                        d_ppm = tls_res.get("transit_depth_ppm", 0.0)
-
-                        # VETO 1: Odd-Even Depth Test (Rejects Eclipsing Binaries EBs)
-                        odd_even = exoplanet_pipeline_instance.physics_engine.odd_even_depth_veto(
-                            t_arr, norm_f, p_days, t0_val, d_ppm * 1e-6
-                        )
-                        # VETO 2: Secondary Eclipse (Rejects luminous companion stars)
-                        sec_ecl = exoplanet_pipeline_instance.physics_engine.secondary_eclipse_veto(
-                            t_arr, norm_f, p_days, t0_val
-                        )
-
-                        # Check if vetoes trigger
-                        is_eb = odd_even.get("is_eb", False)
-                        has_sec = sec_ecl.get("secondary_detected", False)
-
-                        # VETO 3: Cross-Match Check (NASA Exoplanet Archive & TOIs)
-                        is_known_planet = False
-                        if simbad:
-                            is_known_planet = simbad.get("is_exoplanet_host", False) or simbad.get("is_eclipsing_binary", False)
-
-                        # STRICT CANDIDATE GATE: NO FALSER ALARMS, NO EBs, NO ALREADY KNOWN
-                        if not is_eb and not has_sec and not is_known_planet:
-                            params = exoplanet_pipeline_instance.physics_engine.derive_planetary_parameters(
-                                d_ppm, p_days
-                            )
-                            # Confidence score
-                            c_score = min(99.0, 60.0 + (tls_res.get("sde", 7.0) * 3.5))
-                            if params.get("in_habitable_zone"):
-                                c_score += 5.0
-
-                            criteria = [
-                                f"TLS Detection: SDE {tls_res.get('sde', 0.0):.1f}σ (Exceeds >7.0σ discovery threshold)",
-                                f"Period: {p_days:.4f} days | Transit Depth: {d_ppm:.0f} ppm",
-                                f"Physical Classification: {params.get('classification')} (Rp = {params.get('planet_radius_earth')} R⊕)",
-                                f"Equilibrium Temperature: {params.get('equilibrium_temp_k')} K {'[HABITABLE ZONE]' if params.get('in_habitable_zone') else ''}",
-                                f"Anti-EB Odd/Even Test Passed: Δ={odd_even.get('delta_depth_sigma', 0.0):.1f}σ (<3.0σ limit)",
-                                f"Secondary Eclipse Veto Passed: No companion occultation at φ=0.5",
-                                "Catalog Cross-Match: Clean (Undocumented in NASA Exoplanet Archive and TOI Catalog)"
-                            ]
-
-                            exo_obj = {
-                                "target_id": target_id,
-                                "ra": t_ra,
-                                "dec": t_dec,
-                                "tls_results": tls_res,
-                                "planetary_params": params,
-                                "veto_results": {"odd_even": odd_even, "secondary": sec_ecl},
-                                "score": round(c_score, 1),
-                                "criteria_list": criteria,
-                                "is_candidate": True,
-                                "verdict": f"HIGH-CONFIDENCE EXOPLANET CANDIDATE ({params.get('classification')}, Rp={params.get('planet_radius_earth')} R⊕, P={p_days:.2f}d)"
-                            }
-                            is_candidate = True
-                            verdict = exo_obj["verdict"]
-                            exoplanet_notifier_instance.notify(exo_obj)
-                        else:
-                            # It is a vetoed false positive or known object: DO NOT NOTIFY, DO NOT ADD TO CANDIDATES
-                            verdict = f"VETOED (False Positive): {'Odd-Even EB' if is_eb else ('Secondary Eclipse' if has_sec else 'Known Planet/EB')}"
-                else:
-                    exo_eval_success = 1
-            except Exception:
-                pass
-
-            # 3. Fast Transients & Supernova detector on in-memory array
-            try:
-                trans_res = transient_engine_instance.analyze_lightcurve(t_arr, f_arr, target_id=target_id)
-                trans_eval_success = 1
-                if trans_res and trans_res.get("is_transient"):
-                    with open(ALERTS_TRANS_PATH, "a", encoding="utf-8") as tf:
-                        tf.write(json.dumps(trans_res) + "\n")
-            except Exception:
-                pass
+        result = general_pipeline.analyze_target(target_id)
+        bh = result["branches"].get("black_hole") or {}
+        exo = result["branches"].get("exoplanet") or {}
+        trans = result["branches"].get("transient") or {}
+        catalog_candidate = bool(bh.get("assessment", {}).get("undocumented_candidate") or exo.get("is_candidate"))
+        ra, dec = result["ra"], result["dec"]
+        if ra is not None and dec is not None:
+            current_target_coords = {"ra": ra, "dec": dec}
 
         with db_write_lock:
             with sqlite3.connect(DB_PATH, timeout=30.0) as conn:
                 conn.execute("""
                     INSERT OR REPLACE INTO processed_targets 
                     (target_id, status, is_candidate, verdict, details, ra, dec, evaluated_bh, evaluated_exo, evaluated_transient)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-                """, (target_id, status, 1 if is_candidate else 0, verdict, str(res.get("detection_details", {}).get("type", "")), t_ra, t_dec, exo_eval_success, trans_eval_success))
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    target_id, result["status"], int(catalog_candidate), result["verdict"],
+                    bh.get("detection_details", {}).get("type", ""), ra, dec,
+                    int(result["branches"].get("black_hole") is not None), int(result["branches"].get("exoplanet") is not None),
+                    int(result["branches"].get("transient") is not None),
+                ))
                 conn.execute("""
                     INSERT INTO system_metrics (metric_key, metric_val) VALUES ('total_evaluations', 1)
                     ON CONFLICT(metric_key) DO UPDATE SET metric_val = metric_val + 1;
                 """)
                 conn.commit()
 
-        if is_candidate:
-            scanner_instance.notifier.notify(res)
-
-
+        if bh:
+            write_black_hole_reports(bh, report_generator, proposal_generator)
+            if bh["assessment"].get("undocumented_candidate"):
+                scanner_instance.notifier.notify(bh)
+        if exo.get("is_candidate") and exo.get("exo_obj"):
+            exoplanet_notifier_instance.notify(exo["exo_obj"])
+        if trans.get("is_transient"):
+            with ALERTS_TRANS_PATH.open("a", encoding="utf-8") as alerts:
+                alerts.write(json.dumps(trans) + "\n")
 
     except Exception as e:
         with db_write_lock:
@@ -243,20 +154,33 @@ def scanner_worker():
                     current_patch_id = None
                     stars_evaluated_in_patch = 0
 
-                # Get next unscanned patch in spiral
-                p_ra, p_dec, patch_id = patch_mgr.get_next_unscanned_patch(280.0, -60.0, radius_deg=0.5)
+                try:
+                    patch = patch_mgr.select_next_patch()
+                except Exception as error:
+                    print(f"[Scanner Spatial] TIC query failed: {error}")
+                    time.sleep(1)
+                    continue
+                if patch is None:
+                    scanner_running = False
+                    break
+                p_ra, p_dec, patch_id, radius, star_ids = patch
                 current_patch_id = patch_id
-                patch_mgr.start_patch(patch_id, p_ra, p_dec, 0.5)
+                patch_mgr.start_patch(patch_id, p_ra, p_dec, radius)
                 current_target_coords = {"ra": p_ra, "dec": p_dec}
 
-                stars = patch_mgr.fetch_stars_in_patch(p_ra, p_dec, radius_deg=0.5, tmag_limit=13.0)
-                if stars:
+                if star_ids:
                     # Batch check in SQLite to avoid N individual queries
-                    star_ids = [s["target_id"] for s in stars]
                     with sqlite3.connect(DB_PATH, timeout=30.0) as conn:
                         placeholders = ",".join("?" for _ in star_ids)
-                        rows = conn.execute(f"SELECT target_id, evaluated_exo FROM processed_targets WHERE target_id IN ({placeholders})", star_ids).fetchall()
-                        fully_audited = {r[0] for r in rows if r[1] == 1}
+                        rows = conn.execute(f"""
+                            SELECT target_id FROM processed_targets
+                            WHERE target_id IN ({placeholders})
+                              AND (status = 'NO_DATA' OR (
+                                  status = 'SUCCESS' AND evaluated_bh = 1
+                                  AND evaluated_exo = 1 AND evaluated_transient = 1
+                              ))
+                        """, star_ids).fetchall()
+                        fully_audited = {row[0] for row in rows}
 
                     queue = [sid for sid in star_ids if sid not in fully_audited]
                     print(f"[Scanner Spatial] Loaded {len(queue)} pending stars for patch {patch_id} at ({p_ra:.2f}°, {p_dec:.2f}°)")
@@ -290,7 +214,7 @@ def scanner_worker():
 def index():
     return render_template("index.html")
 
-sync_manager_instance = HistoricalSyncManager(DB_PATH, max_workers=2)
+sync_manager_instance = HistoricalSyncManager(DB_PATH, max_workers=2, pipeline=general_pipeline)
 sync_thread = None
 
 def run_background_sync():
@@ -633,6 +557,13 @@ def run_calibration():
     target_id = data.get("target_id", "CYG_X1")
     result = calibrate_target(target_id)
     return jsonify(result)
+
+@app.route("/api/benchmark_audit", methods=["GET", "POST"])
+def run_benchmark_audit():
+    """Execute end-to-end calibration and rule verification across all 3 catalog categories."""
+    runner = AutomatedMultiModalBenchmarkRunner()
+    audit_results = runner.run_full_calibration_audit()
+    return jsonify(audit_results)
 
 def start_server(port: int = 5055):
     global scanner_running, scanner_thread, sync_thread
