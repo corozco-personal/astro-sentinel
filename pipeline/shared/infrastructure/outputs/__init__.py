@@ -1,0 +1,1 @@
+"""Astro Sentinel outputs package."""

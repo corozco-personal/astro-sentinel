@@ -1,0 +1,352 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Astro Sentinel · Arquitectura por capas",
+    "subtitle": "Vista lógica del código actual y sus dependencias",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "interfaces",
+        "label": "Interfaz y aplicación",
+        "focus": [
+          "web",
+          "cli",
+          "bot",
+          "scheduler",
+          "general"
+        ]
+      },
+      {
+        "id": "science",
+        "label": "Módulos de análisis",
+        "focus": [
+          "general",
+          "bh",
+          "exo",
+          "trans"
+        ]
+      },
+      {
+        "id": "infra",
+        "label": "Adaptadores y salidas",
+        "focus": [
+          "catalog",
+          "verify",
+          "store",
+          "report"
+        ]
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Web y API",
+      "sublabel": "app/server.py",
+      "pos": [
+        40,
+        70
+      ],
+      "size": [
+        270,
+        68
+      ],
+      "tag": "Interfaz"
+    },
+    {
+      "id": "cli",
+      "type": "frontend",
+      "label": "Consola",
+      "sublabel": "interfaces/console.py",
+      "pos": [
+        40,
+        220
+      ],
+      "size": [
+        270,
+        68
+      ],
+      "tag": "Interfaz"
+    },
+    {
+      "id": "bot",
+      "type": "external",
+      "label": "Bot de Telegram",
+      "sublabel": "interfaces/telegram_control_bot.py",
+      "pos": [
+        40,
+        370
+      ],
+      "size": [
+        270,
+        68
+      ],
+      "tag": "Interfaz"
+    },
+    {
+      "id": "scheduler",
+      "type": "backend",
+      "label": "Selección y sincronización",
+      "sublabel": "application/sky_patch_manager.py",
+      "pos": [
+        370,
+        70
+      ],
+      "size": [
+        270,
+        68
+      ],
+      "tag": "Aplicación"
+    },
+    {
+      "id": "general",
+      "type": "backend",
+      "label": "Pipeline general",
+      "sublabel": "shared/application/general_pipeline.py",
+      "pos": [
+        370,
+        220
+      ],
+      "size": [
+        270,
+        68
+      ],
+      "tag": "Aplicación"
+    },
+    {
+      "id": "bh",
+      "type": "backend",
+      "label": "Pipeline de agujeros negros",
+      "sublabel": "black_holes/pipeline.py · detectors/ · analysis/ · ml/",
+      "pos": [
+        740,
+        70
+      ],
+      "size": [
+        270,
+        68
+      ],
+      "tag": "Análisis científico"
+    },
+    {
+      "id": "exo",
+      "type": "backend",
+      "label": "Pipeline de exoplanetas",
+      "sublabel": "exoplanets/pipeline.py · detectors/ · ml/",
+      "pos": [
+        740,
+        220
+      ],
+      "size": [
+        270,
+        68
+      ],
+      "tag": "Análisis científico"
+    },
+    {
+      "id": "trans",
+      "type": "backend",
+      "label": "Pipeline de picos de brillo",
+      "sublabel": "brightness_excursions/pipeline.py",
+      "pos": [
+        740,
+        370
+      ],
+      "size": [
+        270,
+        68
+      ],
+      "tag": "Análisis científico"
+    },
+    {
+      "id": "catalog",
+      "type": "cloud",
+      "label": "Fotometría y catálogos",
+      "sublabel": "infrastructure/catalogs + photometry",
+      "pos": [
+        370,
+        460
+      ],
+      "size": [
+        270,
+        68
+      ],
+      "tag": "Infraestructura"
+    },
+    {
+      "id": "verify",
+      "type": "cloud",
+      "label": "Verificación externa",
+      "sublabel": "catalogs/auto_verifier.py",
+      "pos": [
+        1075,
+        70
+      ],
+      "size": [
+        270,
+        68
+      ],
+      "tag": "Infraestructura"
+    },
+    {
+      "id": "store",
+      "type": "database",
+      "label": "Estado y alertas",
+      "sublabel": "SQLite · JSONL",
+      "pos": [
+        1075,
+        220
+      ],
+      "size": [
+        270,
+        68
+      ],
+      "tag": "Infraestructura"
+    },
+    {
+      "id": "report",
+      "type": "backend",
+      "label": "Informes y propuestas",
+      "sublabel": "infrastructure/outputs",
+      "pos": [
+        1075,
+        370
+      ],
+      "size": [
+        270,
+        68
+      ],
+      "tag": "Infraestructura"
+    }
+  ],
+  "connections": [
+    {
+      "id": "web-scheduler",
+      "from": "web",
+      "to": "scheduler",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "cli-general",
+      "from": "cli",
+      "to": "general",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "bot-web",
+      "from": "bot",
+      "to": "web",
+      "fromSide": "left",
+      "toSide": "left"
+    },
+    {
+      "id": "scheduler-general",
+      "from": "scheduler",
+      "to": "general",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "general-bh",
+      "from": "general",
+      "to": "bh",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "general-exo",
+      "from": "general",
+      "to": "exo",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "general-trans",
+      "from": "general",
+      "to": "trans",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "general-catalog",
+      "from": "general",
+      "to": "catalog",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "bh-verify",
+      "from": "bh",
+      "to": "verify",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "bh-report",
+      "from": "bh",
+      "to": "report",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "web-store",
+      "from": "web",
+      "to": "store",
+      "fromSide": "top",
+      "toSide": "right",
+      "via": [
+        [
+          175,
+          20
+        ],
+        [
+          1405,
+          20
+        ],
+        [
+          1405,
+          254
+        ]
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Interfaz",
+      "items": [
+        "Flask expone la API y sirve el panel Jinja2. La consola imprime validaciones por TIC. Telegram adapta comandos y avisos.",
+        "Acoplamiento actual: app/server.py también ejecuta el bucle de escaneo, escribe SQLite y publica alertas."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Aplicación",
+      "items": [
+        "GeneralPipeline prepara entradas, coordina las ramas registradas y consolida resultados. composition.py inyecta la adquisición y registra las modalidades.",
+        "SkyPatchManager combina geometría de cobertura, consultas TIC y persistencia. HistoricalSyncManager combina reintentos, escritura y publicación."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Análisis científico",
+      "items": [
+        "Agujeros negros: firmas físicas, vetos, inferencia y consultas de verificación inyectadas. Los adaptadores generan los informes.",
+        "Exoplanetas: tránsito, vetos y tres modelos ML. La ejecución autónoma usa un adaptador de compatibilidad.",
+        "Picos de brillo: pipeline independiente con un detector de pico, cadencias y morfología."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Infraestructura",
+      "items": [
+        "MAST y catálogos externos; verificación con Gaia, HEASARC y NASA. Los clientes aún se instancian directamente en los pipelines.",
+        "ContinuousScanner, SkyPatchManager, Flask y el sincronizador participan en SQLite. AlertNotifier aplica un AlertContract por modalidad, publica avisos y escribe JSONL."
+      ]
+    }
+  ]
+}
